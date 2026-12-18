@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Drone Park: the app icon (tools/drone_park.sh) and the screen's tab icon. A quadcopter from above over a green park. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d7cc9"/><stop offset="1" stop-color="#a9cbe9"/></linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#sky)"/>
+  <path d="M4 92 Q40 78 64 86 T124 82 V98 Q124 124 98 124 H30 Q4 124 4 98 Z" fill="#5b8a3c"/>
+  <g stroke="#1d1f23" stroke-width="7" stroke-linecap="round"><line x1="38" y1="38" x2="90" y2="90"/><line x1="90" y1="38" x2="38" y2="90"/></g>
+  <g fill="none" stroke="#ff8a3d" stroke-width="5"><circle cx="36" cy="36" r="17"/><circle cx="92" cy="36" r="17"/><circle cx="36" cy="92" r="17"/><circle cx="92" cy="92" r="17"/></g>
+  <g fill="#1d1f23"><circle cx="36" cy="36" r="5"/><circle cx="92" cy="36" r="5"/><circle cx="36" cy="92" r="5"/><circle cx="92" cy="92" r="5"/></g>
+  <rect x="52" y="54" width="24" height="20" rx="5" fill="#f2c230" stroke="#1d1f23" stroke-width="3"/>
+</svg>

@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- Drone Park 3D viewer: browse showcase routes, preview the planned path, and fly it live. -->
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drone Park</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --glass: rgba(14, 18, 26, 0.62); --edge: rgba(255, 255, 255, 0.13); --text: #f4f6f9; --dim: #b9c2ce;
+      --go: #ff8a3d; --ok: #53d68f; --warn: #ffb547; --bad: #ff6060;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #a9c8e8; color: var(--text);
+                 font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif; }
+    #view { position: fixed; inset: 0; }
+    #view canvas { display: block; width: 100%; height: 100%; outline: none; }
+    .glass { background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+             border: 1px solid var(--edge); border-radius: 16px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28); }
+    [hidden] { display: none !important; }
+
+    /* top left: how fast, how high, how long */
+    #gauges { position: fixed; top: 16px; left: 16px; padding: 10px 18px 12px; min-width: 180px; }
+    #speed { font-size: 42px; font-weight: 700; letter-spacing: -1px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+    #speed small { font-size: 16px; font-weight: 500; color: var(--dim); letter-spacing: 0; margin-left: 4px; }
+    #small { color: var(--dim); font-variant-numeric: tabular-nums; margin-top: 2px; }
+    #slow { margin-top: 6px; font-size: 13px; color: #ffd27a; }
+
+    /* top middle: the route, and how far along it */
+    #trip { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); padding: 10px 20px 12px;
+            width: min(480px, calc(100vw - 460px)); min-width: 240px; text-align: center; }
+    #tripName { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #tripBar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); margin: 8px 0 4px; overflow: hidden; }
+    #tripBar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffb067, var(--go)); border-radius: 3px; transition: width 0.25s linear; }
+    #tripText { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+    /* top right: one word on how it's going */
+    #status { position: fixed; top: 16px; right: 16px; padding: 9px 16px; font-weight: 600; display: flex; align-items: center; gap: 9px; }
+    #status b { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); flex: none; }
+    #status.ok b { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+    #status.warn b { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+    #status.bad b { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
+    #status.busy b { background: var(--go); animation: blink 1s ease-in-out infinite; }
+    @keyframes blink { 50% { opacity: 0.25; } }
+
+    /* bottom: Route, Fly, Camera, ⋯ */
+    #bar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); padding: 10px; display: flex; gap: 10px; align-items: center; }
+    #bar select, #bar button, #menu button { font: inherit; color: var(--text); border-radius: 12px; border: 1px solid var(--edge);
+                                             background: rgba(255, 255, 255, 0.08); height: 46px; padding: 0 16px; cursor: pointer; white-space: nowrap; }
+    #bar select { appearance: none; -webkit-appearance: none; padding-right: 36px; max-width: 400px;
+                  background-image: linear-gradient(45deg, transparent 50%, #cfd6df 50%), linear-gradient(135deg, #cfd6df 50%, transparent 50%);
+                  background-position: calc(100% - 20px) 20px, calc(100% - 14px) 20px; background-size: 6px 6px; background-repeat: no-repeat; }
+    #bar select option, #bar select optgroup { background: #1b212b; color: var(--text); }
+    #bar button:hover, #bar select:hover, #menu button:hover { background: rgba(255, 255, 255, 0.16); }
+    #bar .label { display: block; font-size: 11px; color: var(--dim); margin: 0 0 3px 4px; text-transform: uppercase; letter-spacing: 0.6px; }
+    #fly { background: var(--go) !important; border-color: transparent !important; color: #1a1209 !important; font-weight: 700 !important;
+           font-size: 17px !important; min-width: 150px; }
+    #fly:hover { filter: brightness(1.08); }
+    #fly:disabled { background: rgba(255, 255, 255, 0.14) !important; color: var(--dim) !important; cursor: default; filter: none; }
+    #stop { color: #ffd2d2 !important; }
+    #more { font-size: 22px !important; padding: 0 14px !important; line-height: 1; }
+
+    /* just above the bar: what the chosen route will do, or what went wrong */
+    #note { position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); padding: 8px 16px; max-width: min(760px, 92vw);
+            text-align: center; font-size: 14px; }
+    #note.bad { border-color: rgba(255, 96, 96, 0.55); }
+    #note .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--dim); border-top-color: transparent;
+                  border-radius: 50%; margin-right: 8px; vertical-align: -1px; animation: turn 0.8s linear infinite; }
+    @keyframes turn { to { transform: rotate(360deg); } }
+
+    /* the "⋯" menu */
+    #menu { position: fixed; right: max(16px, calc(50vw - 330px)); bottom: 98px; padding: 16px; width: 320px; }
+    #menu h3 { margin: 0 0 8px; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.6px; font-weight: 600; }
+    #menu .row { display: flex; gap: 8px; margin-bottom: 16px; }
+    #menu .row button { flex: 1; height: auto; min-height: 40px; padding: 7px 10px; font-size: 14px; }
+    #menu .row button[aria-pressed="true"] { background: rgba(255, 138, 61, 0.28); border-color: var(--go); }
+    #menu .row button small { display: block; color: var(--dim); font-size: 12px; }
+    #menu a { color: #9fd0ff; text-decoration: none; display: block; padding-top: 12px; border-top: 1px solid var(--edge); }
+    #menu a:hover { text-decoration: underline; }
+
+    /* the middle: how a flight ended, or that the program isn't running */
+    #card { position: fixed; right: 16px; top: 50%; transform: translateY(-50%); padding: 22px 26px; width: min(380px, 92vw); text-align: center; }
+    #card h2 { margin: 0 0 4px; font-size: 26px; }
+    #card p { margin: 0 0 14px; color: var(--dim); }
+    #card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin: 0 0 18px; text-align: left; }
+    #card dt { font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.5px; }
+    #card dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    #card .buttons { display: flex; gap: 10px; justify-content: center; }
+    #card button { font: inherit; height: 42px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--edge); background: rgba(255, 255, 255, 0.1); color: var(--text); cursor: pointer; }
+    #card button.go { background: var(--go); color: #1a1209; font-weight: 700; border-color: transparent; }
+    #card.ok h2 { color: var(--ok); } #card.bad h2 { color: var(--bad); } #card.warn h2 { color: var(--warn); }
+
+    @media (max-width: 900px) {
+      #trip { display: none; }
+      #bar select { max-width: 200px; }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="view"></div>
+
+  <div id="gauges" class="glass">
+    <div id="speed">0<small>km/h</small></div>
+    <div id="small">height 0.0 m · 0:00</div>
+    <div id="slow" hidden title="The speed is the drone's real speed. The picture plays slower than real time when the computer can't keep up."></div>
+  </div>
+  <div id="trip" class="glass">
+    <div id="tripName">…</div>
+    <div id="tripBar"><i></i></div>
+    <div id="tripText"></div>
+  </div>
+  <div id="status" class="glass busy"><b></b><span>Connecting…</span></div>
+
+  <div id="note" class="glass" hidden></div>
+
+  <div id="bar" class="glass" role="toolbar" aria-label="Fly the drone">
+    <label><span class="label">Route</span><select id="route" aria-label="Route"></select></label>
+    <button id="fly" disabled>Getting ready…</button>
+    <button id="pause" hidden>⏸ Pause</button>
+    <button id="stop" hidden>■ Stop</button>
+    <label><span class="label">Camera</span>
+      <select id="cam" aria-label="Camera">
+        <option value="chase">Chase</option>
+        <option value="fpv">Drone's eye (FPV)</option>
+        <option value="around">Around the drone</option>
+        <option value="park" selected>Whole park</option>
+      </select></label>
+    <button id="more" aria-label="More" aria-expanded="false" title="More">⋯</button>
+  </div>
+
+  <div id="menu" class="glass" hidden>
+    <h3>Flight pace</h3>
+    <div class="row" id="styleRow">
+      <button data-style="auto" aria-pressed="true">Auto<small>smooth fastest path</small></button>
+      <button data-style="drawn" aria-pressed="false">As drawn<small>waypoint speeds</small></button>
+    </div>
+    <h3>Watch speed</h3>
+    <div class="row" id="speedRow">
+      <button data-x="1" aria-pressed="true">1×</button>
+      <button data-x="2" aria-pressed="false">2×</button>
+      <button data-x="4" aria-pressed="false">4×</button>
+    </div>
+    <h3>Route line</h3>
+    <div class="row" id="lineRow">
+      <button data-line="off" aria-pressed="true">Hidden</button>
+      <button data-line="on" aria-pressed="false">Shown</button>
+    </div>
+  </div>
+
+  <div id="card" class="glass" hidden></div>
+
+  <script>
+    // if the page's own code breaks, say so instead of "Connecting…" for ever
+    addEventListener("error", e => {
+      const s = document.querySelector("#status span");
+      if (e.message && s) { s.textContent = "Screen error: " + e.message; s.parentNode.className = "glass bad"; }
+    });
+  </script>
+  <script type="importmap">{"imports": {"three": "/vendor/three.module.js", "three/addons/": "/vendor/addons/"}}</script>
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+    const $ = s => document.querySelector(s);
+    const MAIN_PATH = "arch loops";
+    const WORLD = "fpv_park";
+    const STYLES = {"auto": {}, "drawn": {"drawn_speeds": true}};
+
+    // ---------- a seeded random, so the scenery is the same every time ----------
+    function rng(seed) {
+      return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+                     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    }
+    function noise2(seed) {                       // smooth value noise on a 2D grid, 0..1
+      const r = rng(seed), N = 64, g = Array.from({ length: N * N }, r);
+      const at = (i, j) => g[((i % N + N) % N) * N + ((j % N + N) % N)];
+      return (x, y) => {
+        const i = Math.floor(x), j = Math.floor(y); let fx = x - i, fy = y - j;
+        fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+        const a = at(i, j) + (at(i + 1, j) - at(i, j)) * fx, b = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * fx;
+        return a + (b - a) * fy;
+      };
+    }
+
+    // ---------- renderer, sky, sun ----------
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.95;
+    $("#view").appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 4000);
+    camera.up.set(0, 0, 1);                       // the simulator's z is up
+
+    const SUN = new THREE.Vector3(-0.42, -0.62, 0.66).normalize();
+    const HORIZON = new THREE.Color(0xd3e4f1);
+    function skyMesh(radius) {
+      return new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 24), new THREE.ShaderMaterial({
+        side: THREE.BackSide, depthWrite: false, fog: false,
+        uniforms: { sun: { value: SUN }, top: { value: new THREE.Color(0x3a78c6) }, horizon: { value: HORIZON },
+                    below: { value: new THREE.Color(0x92a986) } },
+        vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `uniform vec3 sun, top, horizon, below; varying vec3 vDir;
+          void main() {
+            vec3 d = normalize(vDir);
+            vec3 c = d.z > 0.0 ? mix(horizon, top, pow(d.z, 0.5)) : mix(horizon, below, clamp(-d.z * 5.0, 0.0, 1.0));
+            float s = max(dot(d, sun), 0.0);
+            c += vec3(1.0, 0.9, 0.72) * (pow(s, 900.0) * 4.0 + pow(s, 10.0) * 0.16);
+            gl_FragColor = vec4(c, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      }));
+    }
+    const sky = skyMesh(3000); sky.renderOrder = -1; scene.add(sky);
+    scene.fog = new THREE.Fog(HORIZON, 280, 2300);
+    {                                             // reflections and soft light from the sky itself
+      const pm = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene();
+      envScene.add(skyMesh(50));
+      scene.environment = pm.fromScene(envScene, 0.02).texture;
+      pm.dispose();
+    }
+    scene.add(new THREE.HemisphereLight(0xe2efff, 0x55663c, 0.45));
+    const sun = new THREE.DirectionalLight(0xfff0d6, 2.7);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(4096, 4096);
+    Object.assign(sun.shadow.camera, { left: -105, right: 105, top: 105, bottom: -105, near: 20, far: 800 });
+    sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+    scene.add(sun, sun.target);
+
+    // ---------- materials: a little grain from where they are in the world, so nothing looks like paper ----------
+    const NOISE = `
+      float gHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float gNoise(vec3 x) {
+        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(gHash(i), gHash(i + vec3(1, 0, 0)), f.x), mix(gHash(i + vec3(0, 1, 0)), gHash(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(gHash(i + vec3(0, 0, 1)), gHash(i + vec3(1, 0, 1)), f.x), mix(gHash(i + vec3(0, 1, 1)), gHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }`;
+    function grainy(m, amount, scale) {
+      if (!amount) return m;
+      m.onBeforeCompile = sh => {
+        sh.vertexShader = "varying vec3 vGrainAt;\n" + sh.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>
+          vec4 grainAt = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            grainAt = instanceMatrix * grainAt;
+          #endif
+          vGrainAt = (modelMatrix * grainAt).xyz;`);
+        sh.fragmentShader = `#define gAmount ${amount.toFixed(3)}\n#define gScale ${scale.toFixed(3)}\nvarying vec3 vGrainAt;\n` + NOISE + "\n" + sh.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+          vec3 gp = vGrainAt * gScale;
+          float gn = gNoise(gp) * 0.55 + gNoise(gp * 3.3) * 0.3 + gNoise(gp * 11.0) * 0.15;
+          diffuseColor.rgb *= 1.0 + gAmount * (gn - 0.5) * 2.0;`);
+      };
+      m.customProgramCacheKey = () => `grain ${amount} ${scale}`;
+      return m;
+    }
+    const std = (o, grain = 0, scale = 1.5) => grainy(new THREE.MeshStandardMaterial(o), grain, scale);
+    // what each piece of the park is made of (the world says it: w.looks)
+    const LOOKS = {
+      concrete:      [{ color: 0xa8a39a, roughness: 0.95 }, 0.22, 1.2],
+      dark_concrete: [{ color: 0x6f6b65, roughness: 0.95 }, 0.22, 1.2],
+      steel:         [{ color: 0xa3adb7, roughness: 0.32, metalness: 0.8 }, 0.07, 3],
+      rust:          [{ color: 0x8c4a28, roughness: 0.9, metalness: 0.35 }, 0.42, 2.4],
+      yellow:        [{ color: 0xf0bf2c, roughness: 0.5, metalness: 0.3 }, 0.1, 2],
+      tube:          [{ color: 0xd2312a, roughness: 0.42, metalness: 0.25 }, 0.06, 2],
+      pole:          [{ color: 0x3c3e42, roughness: 0.45, metalness: 0.6 }, 0.08, 3],
+      wood:          [{ color: 0x9a6b3f, roughness: 0.8 }, 0.32, 3.5],
+      panel:         [{ color: 0xe5dfcf, roughness: 0.7 }, 0.06, 2],
+      flag:          [{ color: 0xf3f0e8, roughness: 0.9, side: THREE.DoubleSide }, 0.04, 2],
+      red_box:       [{ color: 0xa63f2a, roughness: 0.6, metalness: 0.35 }, 0.12, 1.6],
+      blue_box:      [{ color: 0x2c5f92, roughness: 0.6, metalness: 0.35 }, 0.12, 1.6],
+      green_box:     [{ color: 0x3b7a4a, roughness: 0.6, metalness: 0.35 }, 0.12, 1.6],
+      orange_box:    [{ color: 0xd2782a, roughness: 0.6, metalness: 0.35 }, 0.12, 1.6],
+      white_box:     [{ color: 0xdcdcd6, roughness: 0.6, metalness: 0.3 }, 0.1, 1.6],
+      neon:          [{ color: 0x2fe07a, emissive: 0x2fe07a, emissiveIntensity: 1.4, roughness: 0.4 }, 0, 1],
+      pink:          [{ color: 0xff4fa3, emissive: 0xff4fa3, emissiveIntensity: 0.8, roughness: 0.4 }, 0, 1],
+      glass:         [{ color: 0xc4e6f2, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false }, 0, 1],
+    };
+    const lookMats = {};
+    const lookMat = k => lookMats[k] ||= std(...(LOOKS[k] || LOOKS.concrete));
+
+    // ---------- the land round the park (scenery only: never where the drone flies) ----------
+    function grassTexture() {
+      const c = document.createElement("canvas"); c.width = c.height = 256;
+      const g = c.getContext("2d"), r = rng(11);
+      g.fillStyle = "#56703a"; g.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 11000; i++) {
+        g.fillStyle = `hsl(${68 + r() * 34}, ${22 + r() * 24}%, ${22 + r() * 22}%)`;
+        g.fillRect(r() * 256, r() * 256, 1 + r() * 1.4, 2 + r() * 3.5);
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      return t;
+    }
+    const GRASS = grassTexture();
+    let worldG = new THREE.Group(); scene.add(worldG);
+
+    function buildLand(w) {
+      const [x0, y0, x1, y1] = w.bounds, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const size = 3200, n = 160, geo = new THREE.PlaneGeometry(size, size, n, n);
+      const tex = GRASS.clone(); tex.needsUpdate = true; tex.repeat.set(size / 5, size / 5);
+      const big = noise2(3), fine = noise2(8), pos = geo.attributes.position, col = [];
+      for (let i = 0; i < pos.count; i++) {           // patches of lighter and darker grass; the park itself mown
+        const x = pos.getX(i) + cx, y = pos.getY(i) + cy;
+        const out = Math.max(x0 - x, x - x1, y0 - y, y - y1, 0);
+        const mown = Math.max(0, 1 - out / 14);
+        let v = 0.72 + 0.42 * big(x / 90, y / 90) + 0.16 * fine(x / 18, y / 18);
+        v = v * (1 - 0.25 * mown) + 1.02 * 0.25 * mown;
+        const dry = big(y / 140 + 7, x / 140);         // drier, yellower patches
+        col.push(v * (0.95 + 0.22 * dry), v * (0.97 + 0.03 * dry), v * (0.8 + 0.1 * (1 - dry)));
+      }
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 1 }));
+      ground.position.set(cx, cy, 0); ground.receiveShadow = true; worldG.add(ground);
+
+      // a gravel path round the park
+      const pathM = std({ color: 0xbfb193, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }, 0.3, 2.5);
+      const m = 9, wd = 3.2;
+      for (const [px, py, sx, sy] of [[cx, y0 - m, x1 - x0 + 2 * m + wd, wd], [cx, y1 + m, x1 - x0 + 2 * m + wd, wd],
+                                        [x0 - m, cy, wd, y1 - y0 + 2 * m], [x1 + m, cy, wd, y1 - y0 + 2 * m]]) {
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(sx, sy), pathM);
+        p.position.set(px, py, 0.01); p.receiveShadow = true; worldG.add(p);
+      }
+
+      // woods all round, from just past the path out to the far fields
+      const r = rng(21), trees = [];
+      const inner = 16, outer = 330;
+      while (trees.length < 900) {
+        const x = x0 - outer + r() * (x1 - x0 + 2 * outer), y = y0 - outer + r() * (y1 - y0 + 2 * outer);
+        const out = Math.max(x0 - x, x - x1, y0 - y, y - y1);
+        if (out < inner) continue;
+        if (r() > Math.min(1, 0.35 + out / 120)) continue;          // thinner near the park
+        trees.push([x, y, 0.7 + r() * 0.75, r()]);
+      }
+      const trunkG = new THREE.CylinderGeometry(0.18, 0.28, 1, 7); trunkG.rotateX(Math.PI / 2); trunkG.translate(0, 0, 0.5);
+      const crownG = new THREE.IcosahedronGeometry(1, 1);
+      const coneG = new THREE.ConeGeometry(1, 1, 9); coneG.rotateX(Math.PI / 2);
+      const trunks = new THREE.InstancedMesh(trunkG, std({ color: 0x5b4330, roughness: 0.95 }, 0.3, 4), trees.length);
+      const leafM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
+      const crowns = new THREE.InstancedMesh(crownG, leafM, trees.length * 2), cones = new THREE.InstancedMesh(coneG, leafM, trees.length * 3);
+      const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color();
+      let k = 0, kc = 0;
+      trees.forEach(([x, y, s, hue], i) => {
+        const pine = hue < 0.3, h = (pine ? 9 : 6) * s, cr = (pine ? 1.9 : 3.1) * s;
+        M.compose(P.set(x, y, 0), Q.identity(), S.set(s * 1.3, s * 1.3, h * 0.55)); trunks.setMatrixAt(i, M);
+        C.setHSL(pine ? 0.33 : 0.24 + 0.08 * hue, pine ? 0.42 : 0.5, pine ? 0.17 : 0.22 + 0.08 * hue);
+        if (pine) {
+          for (let j = 0; j < 3; j++) {
+            M.compose(P.set(x, y, h * (0.42 + 0.2 * j)), Q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), hue * 9 + j),
+                      S.set(cr * (1 - 0.28 * j), cr * (1 - 0.28 * j), h * 0.42)); cones.setMatrixAt(kc, M); cones.setColorAt(kc++, C);
+          }
+        } else {
+          M.compose(P.set(x, y, h * 0.72), Q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), hue * 9), S.set(cr, cr * 0.9, cr * 0.85));
+          crowns.setMatrixAt(k, M); crowns.setColorAt(k++, C);
+          M.compose(P.set(x + cr * 0.45, y - cr * 0.3, h * 0.9), Q, S.set(cr * 0.7, cr * 0.7, cr * 0.65));
+          crowns.setMatrixAt(k, M); crowns.setColorAt(k++, C.offsetHSL(0, 0, 0.03));
+        }
+      });
+      crowns.count = k; cones.count = kc;
+      for (const t of [trunks, crowns, cones]) { t.castShadow = t.receiveShadow = true; worldG.add(t); }
+
+      // far hills in the haze
+      const hillM = new THREE.MeshStandardMaterial({ color: 0x5d7a55, roughness: 1, flatShading: true });
+      const hr = rng(5);
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2 + hr() * 0.3, d = 1350 + hr() * 500;
+        const hill = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), hillM);
+        hill.scale.set(320 + hr() * 300, 240 + hr() * 220, 55 + hr() * 95);
+        hill.rotation.z = hr() * 3; hill.position.set(cx + Math.cos(a) * d, cy + Math.sin(a) * d, -20); worldG.add(hill);
+      }
+    }
+
+    // ---------- the park, exactly as the simulator has it (same pieces, same places, same sizes) ----------
+    function buildPark(w) {
+      const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color();
+      const r = rng(1), box = new THREE.BoxGeometry(1, 1, 1);
+      const byLook = {};
+      (w.frames || []).forEach((f, i) => {
+        const lk = (w.looks && w.looks[i]) || (Math.min(f[3] - f[0], f[4] - f[1]) < 0.03 ? "flag" : "tube");
+        (byLook[lk] ||= []).push(f);
+      });
+      for (const [lk, fs] of Object.entries(byLook)) {
+        const mesh = new THREE.InstancedMesh(box, lookMat(lk), fs.length);
+        fs.forEach(([fx0, fy0, fz0, fx1, fy1, fz1], i) => {
+          M.compose(P.set((fx0 + fx1) / 2, (fy0 + fy1) / 2, (fz0 + fz1) / 2), Q, S.set(fx1 - fx0, fy1 - fy0, fz1 - fz0));
+          mesh.setMatrixAt(i, M); mesh.setColorAt(i, C.setScalar(0.9 + 0.2 * r()));
+        });
+        mesh.castShadow = lk !== "glass"; mesh.receiveShadow = true; worldG.add(mesh);
+      }
+      // the park's trees: drawn as tall as and no wider than the simulator's (a crown would show leaves where it flies)
+      const barkM = std({ color: 0x7a6450, roughness: 0.95 }, 0.35, 5);
+      for (const [x, y, rad, h] of w.trees || []) {
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.7, rad, h, 12), barkM);
+        t.rotation.x = Math.PI / 2; t.position.set(x, y, h / 2); t.castShadow = t.receiveShadow = true; worldG.add(t);
+      }
+      // cables: their real thickness, but never thinner than 1.5 cm on screen-sized views
+      const wires = w.wires || [];
+      if (wires.length) {
+        const cyl = new THREE.CylinderGeometry(1, 1, 1, 6);
+        const mesh = new THREE.InstancedMesh(cyl, new THREE.MeshStandardMaterial({ color: 0x26282b, roughness: 0.5, metalness: 0.5 }), wires.length);
+        const a = new THREE.Vector3(), b = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+        wires.forEach(([ax, ay, az, bx, by, bz, rad], i) => {
+          a.set(ax, ay, az); b.set(bx, by, bz); const d = b.clone().sub(a), L = d.length(), R = Math.max(rad, 0.015);
+          M.compose(P.copy(a).add(b).multiplyScalar(0.5), Q.setFromUnitVectors(Y, d.normalize()), S.set(R, L, R));
+          mesh.setMatrixAt(i, M);
+        });
+        mesh.castShadow = true; worldG.add(mesh);
+      }
+      // the take-off pad
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(0.75, 40), std({ color: 0x2c2f34, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, 0.15, 6));
+      pad.position.set(w.start[0], w.start[1], 0.012); pad.receiveShadow = true; worldG.add(pad);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.62, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+      ring.position.set(w.start[0], w.start[1], 0.014); worldG.add(ring);
+    }
+
+    let W = null, worldSig = "";
+    function buildWorld(w) {
+      const sig = [w.name, (w.frames || []).length, (w.trees || []).length, (w.wires || []).length, (w.bounds || []).join()].join("|");
+      W = w;
+      if (sig === worldSig) return;
+      worldSig = sig;
+      scene.remove(worldG); worldG = new THREE.Group(); scene.add(worldG);
+      buildLand(w); buildPark(w); buildDrone(w.parts);
+      const [x0, y0, x1, y1] = w.bounds, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      sun.target.position.set(cx, cy, 0); sun.position.set(cx, cy, 0).addScaledVector(SUN, 400);
+      parkMid.set(cx, cy, 0); parkSize = Math.hypot(x1 - x0, y1 - y0);
+      if (camMode === "park") setCam("park");
+    }
+
+    // ---------- the drone, from its real parts ----------
+    const drone = new THREE.Group(); scene.add(drone);
+    let props = [];
+    function buildDrone(P) {
+      while (drone.children.length) drone.remove(drone.children[0]);
+      props = [];
+      const carbon = new THREE.MeshStandardMaterial({ color: 0x1d1f23, roughness: 0.35, metalness: 0.4 });
+      const guardM = new THREE.MeshStandardMaterial({ color: 0xd0d3d8, roughness: 0.4, metalness: 0.2 });
+      const motorM = new THREE.MeshStandardMaterial({ color: 0x8a9099, roughness: 0.25, metalness: 0.9 });
+      const add = (m, x, y, z) => { m.position.set(x, y, z); m.castShadow = true; drone.add(m); return m; };
+      for (const [x0, y0, z0, x1, y1, z1] of P.arms) {
+        const m = add(new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(x1 - x0, y1 - y0), P.arm_width, 0.006), carbon), (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        m.rotation.z = Math.atan2(y1 - y0, x1 - x0);
+      }
+      for (const [x, y, z] of P.motors) add(new THREE.Mesh(new THREE.CylinderGeometry(P.motor_r, P.motor_r, 0.016, 16), motorM), x, y, z).rotation.x = Math.PI / 2;
+      for (const [x, y, z] of P.guards) {
+        add(new THREE.Mesh(new THREE.TorusGeometry(P.guard_r - 0.004, 0.004, 6, 40), guardM), x, y, z);
+        add(new THREE.Mesh(new THREE.TorusGeometry(P.guard_r - 0.004, 0.004, 6, 40), guardM), x, y, z + 0.014);
+      }
+      P.props.forEach(([x, y, z], i) => {
+        const g = new THREE.Group(); g.position.set(x, y, z);
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(P.prop_r, 32), new THREE.MeshBasicMaterial({ color: 0xffb067, transparent: true, opacity: 0.15, side: THREE.DoubleSide, depthWrite: false }));
+        g.add(disc);
+        const bladeM = new THREE.MeshStandardMaterial({ color: 0xff8a3d, roughness: 0.5, transparent: true });
+        const blades = new THREE.Group();
+        for (let k = 0; k < 3; k++) {
+          const b = new THREE.Mesh(new THREE.BoxGeometry(P.prop_r, 0.012, 0.002), bladeM); b.position.x = P.prop_r / 2;
+          const arm = new THREE.Group(); arm.rotation.z = k * 2 * Math.PI / 3; arm.add(b); blades.add(arm);
+        }
+        g.add(blades);
+        g.userData = { spin: P.spin[i], blades, bladeM, disc, speed: 0 };
+        drone.add(g); props.push(g);
+      });
+      const colors = { stack: 0x3a3d42, battery: 0xf2c230, camera: 0x101214 };
+      for (const [name, [c, s]] of Object.entries(P.boxes)) add(new THREE.Mesh(new THREE.BoxGeometry(...s), new THREE.MeshStandardMaterial({ color: colors[name] ?? 0x888888, roughness: 0.5 })), ...c);
+      const cam = P.boxes.camera[0];
+      const lens = add(new THREE.Mesh(new THREE.CircleGeometry(0.008, 16), new THREE.MeshBasicMaterial({ color: 0x4fa3ff })), cam[0] + 0.0095, 0, cam[2]);
+      lens.rotation.y = Math.PI / 2;
+      const [lc, lr, lh] = P.lidar;
+      add(new THREE.Mesh(new THREE.CylinderGeometry(lr, lr, lh, 24), motorM), lc[0], lc[1], lc[2] + lh / 2).rotation.x = Math.PI / 2;
+      const [, gb, gr] = P.gps;
+      add(new THREE.Mesh(new THREE.CylinderGeometry(gr, gr, 0.01, 20), guardM), ...gb).rotation.x = Math.PI / 2;
+    }
+
+    // where the drone is when it's far away: a soft glow, always the same size on the screen
+    const beacon = (() => {
+      const c = document.createElement("canvas"); c.width = c.height = 64;
+      const g = c.getContext("2d"), grd = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+      grd.addColorStop(0, "rgba(255,255,255,1)"); grd.addColorStop(0.25, "rgba(255,170,90,0.95)"); grd.addColorStop(1, "rgba(255,138,61,0)");
+      g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, depthWrite: false, sizeAttenuation: false }));
+      s.scale.setScalar(0.03); s.renderOrder = 10; scene.add(s); return s;
+    })();
+
+    // the last few seconds of where it went: a fading streak
+    const TRAIL = 260, trailPts = [];
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(TRAIL * 3), 3));
+    trailGeo.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(TRAIL * 4), 4));
+    const trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+    trail.frustumCulled = false; scene.add(trail);
+    function addTrail(p) {
+      const last = trailPts[trailPts.length - 1];
+      if (last && last.distanceTo(p) < 0.08) return;
+      trailPts.push(p.clone()); if (trailPts.length > TRAIL) trailPts.shift();
+      const pa = trailGeo.attributes.position, ca = trailGeo.attributes.color, n = trailPts.length;
+      trailPts.forEach((q, i) => { pa.setXYZ(i, q.x, q.y, q.z); const a = (i / n) ** 1.6; ca.setXYZW(i, 1, 0.62 + 0.3 * a, 0.35 + 0.5 * a, a * 0.85); });
+      pa.needsUpdate = ca.needsUpdate = true; trailGeo.setDrawRange(0, n);
+    }
+    function clearTrail() { trailPts.length = 0; trailGeo.setDrawRange(0, 0); }
+
+    // the route, if asked for ("⋯" → Route line): the user wanted to watch only the drone (2026-12-16)
+    let routeLine = null, showRoute = false;
+    function setRoute(points) {
+      if (routeLine) { scene.remove(routeLine); routeLine.geometry.dispose(); routeLine = null; }
+      if (!points || !points.length) return;
+      const pts = points.map(p => Array.isArray(p) ? new THREE.Vector3(p[0], p[1], p[2]) : new THREE.Vector3(p.x, p.y, p.z));
+      routeLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x8fd3ff, transparent: true, opacity: 0.7 }));
+      routeLine.visible = showRoute; scene.add(routeLine);
+    }
+
+    // ---------- the drone's moves, smoothed between the simulator's 20 a second ----------
+    const poses = [];
+    let gap = 50, lag = 80;
+    function addPose(st) {
+      const at = performance.now(), last = poses[poses.length - 1];
+      if (last && at - last.at < 500) { gap = 0.9 * gap + 0.1 * (at - last.at); lag = Math.min(150, Math.max(25, 1.6 * gap)); }
+      const [w, x, y, z] = st.quat;
+      poses.push({ at, p: new THREE.Vector3(...st.pos), q: new THREE.Quaternion(x, y, z, w), rotor: st.rotor, health: st.motor_health });
+      if (poses.length > 40) poses.shift();
+    }
+    function showPose(t) {
+      if (!poses.length) return null;
+      let a = poses[0], b = a, f = 0;
+      for (let k = poses.length - 1; k > 0; k--) {
+        if (poses[k - 1].at <= t) { a = poses[k - 1]; b = poses[k]; f = Math.min(1, (t - a.at) / Math.max(1, b.at - a.at)); break; }
+      }
+      drone.position.lerpVectors(a.p, b.p, f);
+      drone.quaternion.slerpQuaternions(a.q, b.q, f);
+      return b;
+    }
+
+    // ---------- cameras ----------
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true; controls.dampingFactor = 0.08;
+    controls.maxPolarAngle = Math.PI * 0.49; controls.minDistance = 0.6; controls.maxDistance = 900;
+    controls.autoRotateSpeed = 0.7;
+    const parkMid = new THREE.Vector3();
+    let parkSize = 200, camMode = "park", chaseDist = 1.7;
+    const chaseDir = new THREE.Vector3(1, 0, 0), droneVel = new THREE.Vector3();
+    const camInBody = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)))
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 25 * Math.PI / 180));   // an FPV camera, tilted up 25°
+    const FOV = { chase: 62, fpv: 105, around: 55, park: 50 };
+
+    function setCam(mode) {
+      camMode = mode; $("#cam").value = mode;
+      camera.fov = FOV[mode]; camera.updateProjectionMatrix();
+      controls.enabled = mode === "around" || mode === "park";
+      controls.autoRotate = mode === "around";
+      if (mode === "park") {
+        controls.target.copy(parkMid);
+        camera.position.copy(parkMid).add(new THREE.Vector3(-0.3 * parkSize, -0.78 * parkSize, 0.27 * parkSize));
+        controls.update();
+      } else if (mode === "around") {
+        controls.target.copy(drone.position);
+        camera.position.copy(drone.position).add(new THREE.Vector3(-2.2, -2.2, 1.2));
+        controls.update();
+      } else if (mode === "chase") {
+        placeChase(1);
+      }
+      drone.visible = mode !== "fpv";
+    }
+    function placeChase(k) {
+      const p = drone.position;
+      if (droneVel.lengthSq() > 2.5) { const h = droneVel.clone(); h.z *= 0.3; chaseDir.lerp(h.normalize(), Math.min(1, k * 0.7)).normalize(); }
+      else { const f = new THREE.Vector3(1, 0, 0).applyQuaternion(drone.quaternion); f.z = 0; if (f.lengthSq() > 0.01) chaseDir.lerp(f.normalize(), Math.min(1, k * 0.3)).normalize(); }
+      const want = p.clone().addScaledVector(chaseDir, -chaseDist).add(new THREE.Vector3(0, 0, 0.32 * chaseDist + 0.25));
+      want.z = Math.max(want.z, 0.25);
+      camera.position.lerp(want, Math.min(1, k));
+      camera.lookAt(p.clone().addScaledVector(chaseDir, 1.2).add(new THREE.Vector3(0, 0, 0.15)));
+    }
+    renderer.domElement.addEventListener("wheel", e => {
+      if (camMode !== "chase") return;
+      e.preventDefault(); chaseDist = Math.min(40, Math.max(1.2, chaseDist * Math.pow(1.12, Math.sign(e.deltaY))));
+    }, { passive: false });
+    $("#cam").addEventListener("change", e => { setCam(e.target.value); if (camMode !== "park") localStorage.setItem("dronePark.flyCam", camMode); });
+
+    function resize() {
+      const w = innerWidth, h = innerHeight;
+      renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+    }
+    addEventListener("resize", resize); resize();
+
+    let lastFrame = performance.now();
+    function frame(now) {
+      requestAnimationFrame(frame);
+      const dt = Math.min(0.5, (now - lastFrame) / 1000); lastFrame = now;     // the real time a frame took: the camera keeps up on a slow screen too
+      const b = showPose(now - lag);
+      if (b) {
+        const health = b.health || [1, 1, 1, 1];
+        props.forEach((g, i) => {
+          const u = health[i] <= 0.01 ? 0 : (b.rotor ? b.rotor[i] : 0);
+          g.userData.blades.rotation.z += g.userData.spin * u * 70 * dt;
+          g.userData.disc.material.opacity = 0.06 + 0.28 * u;
+          g.userData.bladeM.opacity = 1 - 0.75 * Math.min(1, u * 1.6);
+        });
+      }
+      if (camMode === "chase") placeChase(1 - Math.exp(-dt * 7));
+      else if (camMode === "fpv") {
+        camera.position.copy(drone.position).add(new THREE.Vector3(0.06, 0, 0.02).applyQuaternion(drone.quaternion));
+        camera.quaternion.copy(drone.quaternion).multiply(camInBody);
+      } else {
+        if (camMode === "around") { const d = drone.position.clone().sub(controls.target); controls.target.add(d); camera.position.add(d); }
+        controls.update();
+      }
+      sky.position.copy(camera.position);
+      const far = camera.position.distanceTo(drone.position);
+      beacon.position.copy(drone.position); beacon.visible = camMode !== "fpv" && far > 16;
+      trail.visible = camMode !== "fpv";
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(frame);
+
+    // ---------- talking to the drone program (quad_view.py) ----------
+    const get = u => fetch(u, { cache: "no-store" }).then(r => r.json().catch(() => ({})));
+    const post = (u, body) => fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(r => r.json().catch(() => ({ error: `the program answered ${r.status}` })));
+    const kmh = v => `${Math.round(v * 3.6)} km/h`;
+    const dist = m => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+    const about = s => s >= 90 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`;
+    const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+    function nice(name) {
+      return name ? name.charAt(0).toUpperCase() + name.slice(1) : "";
+    }
+    function status(text, kind) { $("#status span").textContent = text; $("#status").className = "glass " + (kind || ""); }
+    function note(html, kind) {
+      const n = $("#note");
+      if (!html) { n.hidden = true; return; }
+      n.innerHTML = (kind === "busy" ? '<span class="spin"></span>' : "") + html; n.className = "glass " + (kind || ""); n.hidden = false;
+    }
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+    let style = localStorage.getItem("dronePark.liteStyle") in STYLES ? localStorage.getItem("dronePark.liteStyle") : "auto";
+    let ready = null, readyFor = "", preparing = 0, flying = false, paused = false, lengths = {};
+
+    function buttons() {
+      const fly = $("#fly");
+      fly.hidden = flying; $("#pause").hidden = $("#stop").hidden = !flying;
+      $("#pause").textContent = paused ? "▶ Resume" : "⏸ Pause";
+      fly.disabled = !ready || !ready.ok;
+      fly.textContent = preparing ? "Getting ready…" : ready && !ready.ok ? "Can't fly this" : "▶ Fly";
+      $("#route").disabled = flying;
+      document.querySelectorAll("#styleRow button").forEach(b => { b.disabled = flying; b.setAttribute("aria-pressed", b.dataset.style === style); });
+    }
+    function readyWords(r) {
+      return `Ready · ${dist(r.length_m)} · about ${about(r.time_s)} · up to ${kmh(r.top_speed)}`;
+    }
+    function idleTrip() {
+      const name = $("#route").value;
+      $("#tripName").textContent = nice(name);
+      $("#tripBar i").style.width = "0%";
+      $("#tripText").textContent = ready ? `${dist(ready.length_m)} · about ${about(ready.time_s)}` : lengths[name] ? dist(lengths[name]) : "";
+    }
+
+    async function loadRoutes() {
+      const { paths = [] } = await get(`/paths?world=${WORLD}`);
+      const sel = $("#route");
+      sel.innerHTML = "";
+      const list = [...paths].sort((a, b) => (a.name === MAIN_PATH ? -1 : b.name === MAIN_PATH ? 1 : a.name.localeCompare(b.name)));
+      for (const p of list) lengths[p.name] = p.length_m;
+      if (list.length) {
+        const g = document.createElement("optgroup"); g.label = "Showcase routes";
+        for (const p of list) { const o = document.createElement("option"); o.value = p.name; o.textContent = nice(p.name); g.appendChild(o); }
+        sel.appendChild(g);
+      }
+      sel.value = paths.some(p => p.name === MAIN_PATH) ? MAIN_PATH : (paths[0] || {}).name || "";
+    }
+
+    // choosing a route gets it ready (sim/prepare.py, seconds): nothing flies
+    async function getReady() {
+      const name = $("#route").value, key = name + "|" + style, mine = ++preparing;
+      if (!name) return;
+      ready = null; readyFor = key; buttons(); idleTrip();
+      note(`Getting “${esc(nice(name))}” ready…`, "busy"); status("Getting ready…", "busy");
+      let r;
+      try { r = await post("/prepare", { world: WORLD, name, restrictions: STYLES[style] }); }
+      catch (e) { r = { error: "can't reach the drone program" }; }
+      if (readyFor !== key) return;
+      preparing = mine === preparing ? 0 : preparing;
+      if (r.error) { note(`Couldn't get it ready: ${esc(r.error)}`, "bad"); status("Not ready", "bad"); buttons(); return; }
+      ready = r; setRoute(r.line); idleTrip(); buttons();
+      if (!r.ok) {
+        const bad = (r.checks || []).filter(c => !c.ok).map(c => c.words || c.what);
+        note(`This route didn't pass its safety checks, so it won't be flown: ${esc(bad.join("; "))}`, "bad"); status("Can't fly this", "bad");
+        return;
+      }
+      if (!flying) { note(readyWords(r), "ok"); status("Ready to fly", "ok"); }
+    }
+
+    // Fly: the plan got ready above, flown once, in the route's own world and wind
+    async function flyIt() {
+      if (!ready || !ready.ok || flying) return;
+      $("#card").hidden = true;
+      const r = await post("/fly_path", { world: WORLD, name: $("#route").value, restrictions: STYLES[style] });
+      if (r.error) { note(`Couldn't start: ${esc(r.error)}`, "bad"); return; }
+      started();
+    }
+    function started() {
+      flying = true; paused = false; poses.length = 0; plays.length = 0; clearTrail(); note("");
+      if (camMode === "park") { const c = localStorage.getItem("dronePark.flyCam"); setCam(c in FOV && c !== "park" ? c : "chase"); }
+      status("Flying", "ok"); buttons();
+    }
+    $("#fly").addEventListener("click", flyIt);
+    $("#pause").addEventListener("click", async () => {
+      paused = !paused; plays.length = 0; await get(`/pause?on=${paused ? 1 : 0}`);
+      status(paused ? "Paused" : "Flying", paused ? "warn" : "ok"); buttons();
+    });
+    $("#stop").addEventListener("click", () => { if (paused) get("/pause?on=0"); get("/stop_path"); });
+    $("#route").addEventListener("change", () => { $("#card").hidden = true; getReady(); });
+
+    // the "⋯" menu
+    $("#more").addEventListener("click", e => {
+      const m = $("#menu"); m.hidden = !m.hidden; $("#more").setAttribute("aria-expanded", !m.hidden); e.stopPropagation();
+    });
+    addEventListener("click", e => { if (!$("#menu").hidden && !$("#menu").contains(e.target) && e.target !== $("#more")) $("#menu").hidden = true; });
+    $("#styleRow").addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b || flying || b.dataset.style === style) return;
+      style = b.dataset.style; localStorage.setItem("dronePark.liteStyle", style); buttons(); getReady();
+    });
+    $("#speedRow").addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b) return;
+      get(`/speed?x=${b.dataset.x}`); watchX = +b.dataset.x; plays.length = 0;
+      document.querySelectorAll("#speedRow button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    });
+    $("#lineRow").addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b) return;
+      showRoute = b.dataset.line === "on"; if (routeLine) routeLine.visible = showRoute;
+      document.querySelectorAll("#lineRow button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    });
+
+    // how a flight ended
+    function ended(e) {
+      flying = false; paused = false; buttons();
+      const res = e.result || "";
+      const [title, kind, words] =
+        res === "path done" ? ["Finished ✓", "ok", "It flew the whole route and touched nothing."]
+        : res === "skipped" ? ["Stopped", "warn", "You stopped the flight."]
+        : res.startsWith("stopped safely") ? ["Stopped safely", "warn", "The safety check stopped it: " + res.replace(/^stopped safely:?\s*/, "")]
+        : res === "left the line" ? ["Left the route", "bad", "It went too far off the route, so the flight was ended."]
+        : ["Crashed ✗", "bad", res];
+      const c = $("#card"); c.className = "glass " + kind;
+      c.innerHTML = `<h2>${esc(title)}</h2><p>${esc(words)}</p>
+        <dl><div><dt>Time</dt><dd>${clock(e.time || 0)}</dd></div>
+            <div><dt>Distance flown</dt><dd>${dist(e.along_m || 0)}</dd></div>
+            <div><dt>Top speed</dt><dd>${kmh(e.top_speed || 0)}</dd></div>
+            <div><dt>Farthest off the route</dt><dd>${(e.off_m ?? 0).toFixed(2)} m</dd></div></dl>
+        <div class="buttons"><button class="go" id="again">▶ Fly again</button><button id="closeCard">Close</button></div>`;
+      c.hidden = false;
+      $("#again").onclick = () => { c.hidden = true; flyIt(); };
+      $("#closeCard").onclick = () => { c.hidden = true; };
+      status(title.replace(/ [✓✗]$/, ""), kind);
+      if (ready && ready.ok) note(readyWords(ready), "ok");
+      if (e.path) {                                // the bar stays where the flight got to
+        const len = ready && ready.length_m ? ready.length_m : lengths[e.path] || 0;
+        $("#tripBar i").style.width = `${len ? Math.min(100, 100 * (e.along_m || 0) / len).toFixed(1) : 0}%`;
+        $("#tripText").textContent = `${dist(e.along_m || 0)} flown`;
+      }
+    }
+
+    // ---------- what the program says ----------
+    // Is the picture keeping real time? Flight time against the wall clock over the last 2 s. The gauge shows the
+    // drone's real speed; when the computer is too busy to keep up, the drone moves slower on screen, so say so.
+    let watchX = 1;
+    const plays = [];
+    function playRate(st) {
+      const now = performance.now();
+      if (plays.length && st.t < plays[plays.length - 1][1]) plays.length = 0;     // a new flight
+      plays.push([now, st.t]);
+      while (plays.length > 2 && now - plays[0][0] > 2000) plays.shift();
+      const [w0, t0] = plays[0];
+      if (now - w0 < 1500) return 1;
+      return (st.t - t0) / ((now - w0) / 1000) / watchX;
+    }
+    function slowTag(st) {
+      const r = flying && !paused ? playRate(st) : 1;
+      const el = $("#slow");
+      if (r < 0.85) {
+        el.hidden = false;
+        el.textContent = `Slow motion ${r.toFixed(1)}× · computer busy`;
+      } else el.hidden = true;
+    }
+    let hudAt = 0;
+    function hud(st) {
+      const now = performance.now(); if (now - hudAt < 100) return; hudAt = now;
+      $("#speed").innerHTML = `${Math.round(st.speed * 3.6)}<small>km/h</small>`;
+      $("#small").textContent = `height ${Math.max(0, st.pos[2]).toFixed(1)} m · ${clock(st.t || 0)}`;
+      if (st.path) {
+        const f = st.path.length_m ? st.path.along_m / st.path.length_m : 0;
+        $("#tripBar i").style.width = `${(100 * Math.min(1, f)).toFixed(1)}%`;
+        $("#tripText").textContent = `${dist(st.path.along_m)} of ${dist(st.path.length_m)}`;
+        if (!paused) {
+          const off = st.path.off_m;
+          off < 0.35 ? status("Flying · on the route", "ok") : status(`Flying · ${off.toFixed(1)} m off the route`, "warn");
+        }
+      }
+    }
+    function connect() {
+      const es = new EventSource("/events");
+      es.onopen = () => { if (!flying) status(ready ? "Ready to fly" : "Getting ready…", ready ? "ok" : "busy"); };
+      es.onerror = () => status("Can't reach the drone program", "bad");
+      es.addEventListener("world", e => {
+        const w = JSON.parse(e.data);
+        if (!w.bounds) return;
+        buildWorld(w);
+        if (w.path && w.path.points && w.flight) setRoute(w.path.points);
+        if (!poses.length && w.start) { drone.position.set(...w.start); }
+      });
+      es.addEventListener("state", e => {
+        const st = JSON.parse(e.data);
+        if (st.path && !flying) started();          // a flight is on (pressed here, or on another screen)
+        addPose(st); droneVel.set(...st.vel);
+        if (flying || st.path) addTrail(new THREE.Vector3(...st.pos));
+        slowTag(st); hud(st);
+      });
+      es.addEventListener("end", e => { if (flying) ended(JSON.parse(e.data)); });
+      es.addEventListener("pathmsg", e => {
+        const m = JSON.parse(e.data);
+        if (m.warn) note(esc(m.text), "bad");
+      });
+    }
+
+    // ---------- start: drone park ready on pad ----------
+    (async () => {
+      setCam("park");
+      connect();
+      try { await loadRoutes(); } catch (e) { status("Can't reach the drone program", "bad"); return; }
+      get("/speed?x=1");
+      idleTrip(); buttons();
+      getReady();
+    })();
+  </script>
+</body>
+</html>
