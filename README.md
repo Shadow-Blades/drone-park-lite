@@ -174,6 +174,18 @@ pytest -q
 
 ---
 
+## License
+
+**All Rights Reserved — Source-Available (View & Local Evaluation Only).**
+
+This repository is **not** open source. See [`LICENSE`](LICENSE) for full terms.
+
+- You may view the repository on GitHub and run it unmodified locally solely for private, non-commercial inspection and evaluation.
+- Copying, redistribution, modification, derivative works, commercial use, and ML model training without prior written permission are prohibited.
+- **Strict No-Weapons / No-Military Prohibition:** Any use, adaptation, integration, or reference for weapons, munitions, armed/autonomous combat systems, targeting/guidance for harm, military/defense activities, or defense contractors is strictly forbidden.
+
+---
+
 ## Third-Party Notices
 
 This repository bundles Three.js modules (`three.module.js`) and `OrbitControls` / `Line2` / `BufferGeometryUtils` addons under [`viewer/vendor/`](viewer/vendor/) under the MIT License. See [`viewer/vendor/LICENSE-three.txt`](viewer/vendor/LICENSE-three.txt) for details.

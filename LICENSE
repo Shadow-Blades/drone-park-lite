@@ -1,0 +1,86 @@
+Drone Park Lite — Proprietary Source-Available License
+All Rights Reserved — Strict No-Weapons & No-Military Notice
+
+Copyright (c) 2026 Bhargav (Shadow-Blades)
+All rights reserved.
+
+1. Scope and Third-Party Exclusions
+This notice applies to all original source code, scripts, simulation logic,
+route definitions, tools, viewer HTML/assets, and documentation in this
+repository (collectively, the "Software").
+
+This notice does NOT apply to third-party libraries bundled under
+`viewer/vendor/`, including Three.js and its addons, which remain governed
+solely by their respective licenses (see `viewer/vendor/LICENSE-three.txt`).
+
+2. Not Open Source; Very Limited Permission
+This Software is NOT open source and is NOT licensed under MIT, Apache, GPL,
+Creative Commons, or any other permissive or copyleft license.
+
+Public visibility of this repository does not waive copyright or grant general
+permission to use the Software. Subject to strict compliance with Section 3,
+the Copyright Holder grants only a revocable, non-exclusive, non-transferable
+permission to:
+  (a) view the Software as hosted on GitHub (and solely to the extent required
+      by GitHub's Terms of Service, fork it on GitHub without additional rights
+      to use, copy externally, modify, or redistribute it); and
+  (b) run the Software unmodified on a private local machine solely for
+      personal, non-commercial inspection and evaluation.
+
+No other rights are granted, whether by implication, estoppel, or otherwise.
+
+3. Prohibited Uses
+Except with the Copyright Holder's prior express written permission, you may
+NOT, directly or indirectly:
+  (a) Copy, reproduce, republish, mirror, upload elsewhere, sublicense, sell,
+      rent, lease, lend, or redistribute the Software (in whole or in part);
+  (b) Modify, translate, adapt, port, reverse-engineer for reuse, create
+      derivative works from, or incorporate any portion of the Software into
+      other software, firmware, hardware, products, or datasets;
+  (c) Use the Software for any commercial purpose, paid service, hosted
+      service, consulting engagement, or product development;
+  (d) Use the Software, its trajectories, algorithms, or simulation outputs
+      to train, fine-tune, evaluate, or distill machine-learning models or
+      autonomous control systems; or
+  (e) Engage in ANY Military, Defense, Weapons, or Harmful Use, including
+      using, accessing, evaluating, integrating, adapting, or referencing the
+      Software (whether commercially, academically, personally, or by any
+      government) for or in connection with:
+        - weapons, munitions, loitering munitions, explosive, incendiary,
+          chemical, biological, radiological, or nuclear devices, or any
+          delivery system or component thereof;
+        - armed, lethal, or combat unmanned/autonomous systems (including
+          armed drones, UAVs, UGVs, or swarms) or dual-use weaponization;
+        - lethal autonomous weapon systems (LAWS), targeting, tracking,
+          intercept, guidance, navigation, or fire-control systems intended
+          or reasonably capable of being used to injure, kill, intimidate, or
+          destroy people, animals, or property;
+        - military, defense, paramilitary, or armed intelligence operations,
+          including use by or on behalf of any armed force, defense ministry,
+          defense contractor, weapons manufacturer, or their affiliates,
+          agents, subcontractors, or funded research programs; or
+        - any activity that violates international humanitarian law or
+          fundamental human rights.
+
+4. No Patents or Trademarks
+No patent license, trademark license, or right to use the Copyright Holder's
+name or branding is granted.
+
+5. Automatic Termination
+Any breach of this notice automatically and immediately terminates all
+permissions granted under Section 2, without limiting any other legal or
+equitable remedies available to the Copyright Holder.
+
+6. Disclaimer of Warranty and Limitation of Liability
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, SAFETY, AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+7. Permission Requests
+To request separate written permission for any civilian, academic, or
+commercial use outside Section 2, contact the Copyright Holder via GitHub:
+https://github.com/Shadow-Blades
